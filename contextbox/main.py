@@ -432,6 +432,11 @@ class ContextBox:
                 else None
             )
             screenshot_path = context.get('screenshot_path')
+            capture_artifacts = context.get('artifacts')
+            if not screenshot_path and isinstance(capture_artifacts, dict):
+                path = capture_artifacts.get('screenshot')
+                if isinstance(path, str):
+                    screenshot_path = path
             clipboard_text = (
                 context.get('clipboard')
                 or context.get('clipboard_text')

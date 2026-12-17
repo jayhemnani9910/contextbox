@@ -560,7 +560,9 @@ def list_cmd(limit, format, output, sort):
     app = get_app()
     
     try:
-        contexts = app.database.list_captures(limit=limit)
+        contexts = app.database.list_captures(
+            limit=limit, include_screenshot_status=format in ('table', 'tree')
+        )
         
         if not contexts:
             list_panel = Panel(
@@ -588,7 +590,7 @@ def list_cmd(limit, format, output, sort):
                     str(context['id']),
                     str(context.get('created_at') or ''),
                     context.get('source_window') or '-',
-                    "📷" if context.get('screenshot_path') else "❌"
+                    "📷" if _has_screenshot(context) else "❌"
                 )
             
             console.print("\n" + "="*80)
@@ -606,7 +608,7 @@ def list_cmd(limit, format, output, sort):
             for context in contexts:
                 node = tree.add(f"[cyan]{context['id']}[/cyan] - [green]{context.get('source_window') or '-'}[/green]")
                 node.add(f"[dim]📅 {context.get('created_at')}[/dim]")
-                if context.get('screenshot_path'):
+                if _has_screenshot(context):
                     node.add("📷 Screenshot")
             
             console.print("\n" + "="*60)
@@ -817,9 +819,37 @@ def config(api_key, view, reset, profile, set_key):
     console.print("="*60)
 
 def _has_screenshot(context: Dict) -> bool:
-    """Stored contexts carry artifacts as a list of rows; only CLI capture dicts map 'screenshot'."""
-    artifacts = context.get('artifacts')
-    return isinstance(artifacts, dict) and bool(artifacts.get('screenshot'))
+    """Recognize capture paths, screenshot artifact rows, and older CLI payloads."""
+    capture = context.get('capture')
+    if not isinstance(capture, dict):
+        capture = context
+    if capture.get('has_screenshot_artifact'):
+        return True
+    for path in (context.get('screenshot_path'), capture.get('screenshot_path')):
+        if isinstance(path, str) and path:
+            return True
+
+    artifacts = context.get('artifacts', [])
+    if isinstance(artifacts, list) and any(
+        isinstance(row, dict) and row.get('kind') == 'screenshot' for row in artifacts
+    ):
+        return True
+    if isinstance(artifacts, dict):
+        path = artifacts.get('screenshot')
+        if isinstance(path, str) and path:
+            return True
+
+    # Earlier CLI captures kept their screenshot path only in the serialized notes.
+    notes = capture.get('notes')
+    if not notes:
+        return False
+    try:
+        payload = json.loads(notes)
+    except (ValueError, TypeError):
+        return False
+    legacy_artifacts = payload.get('artifacts') if isinstance(payload, dict) else None
+    path = legacy_artifacts.get('screenshot') if isinstance(legacy_artifacts, dict) else None
+    return isinstance(path, str) and bool(path)
 
 @cli.command()
 @click.option('--format', type=click.Choice(['json', 'csv', 'txt', 'markdown']), default='json',

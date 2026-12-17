@@ -332,7 +332,9 @@ class ContextDatabase:
         self,
         limit: int = 100,
         offset: int = 0,
-        since: Optional[datetime] = None
+        since: Optional[datetime] = None,
+        *,
+        include_screenshot_status: bool = False,
     ) -> List[Dict[str, Any]]:
         """
         List captures with optional filtering.
@@ -341,7 +343,8 @@ class ContextDatabase:
             limit: Maximum number of results to return
             offset: Number of results to skip
             since: Only return captures created after this datetime
-            
+            include_screenshot_status: Include whether each capture has a screenshot artifact row.
+
         Returns:
             List of capture dictionaries
             
@@ -350,7 +353,13 @@ class ContextDatabase:
         """
         try:
             with self._get_connection() as conn:
-                query = "SELECT * FROM captures"
+                query = "SELECT captures.*"
+                if include_screenshot_status:
+                    query += """, EXISTS (
+                        SELECT 1 FROM artifacts
+                        WHERE capture_id = captures.id AND kind = 'screenshot'
+                    ) AS has_screenshot_artifact"""
+                query += " FROM captures"
                 params = []
                 
                 if since:
